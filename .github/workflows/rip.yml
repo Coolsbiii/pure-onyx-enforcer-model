@@ -1,0 +1,71 @@
+name: rip
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  rip:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache game zip
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: game.zip
+          key: pure-onyx-pc-0.142.0
+
+      - name: Download game
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: curl -fL --retry 3 -o game.zip "https://files.apktodo.store/PURE-ONYX-v0.142.0-PC.zip"
+
+      - name: Unzip game
+        run: |
+          mkdir -p game
+          7z x -y -ogame game.zip > /dev/null || unzip -q game.zip -d game
+          du -sh game
+          find game -maxdepth 4 -type d | head -60
+
+      - name: Find Unity data dir
+        run: |
+          G=$(find game -name globalgamemanagers | head -1)
+          echo "GAMEMANAGERS=$G"
+          D=$(dirname "$G")
+          echo "DATA=$D" >> $GITHUB_ENV
+          find game -maxdepth 3 \( -name "*.exe" -o -name "UnityPlayer.dll" \) | head
+
+      - name: Get AssetStudioModCLI
+        run: |
+          curl -fL -o asc.zip https://github.com/aelurum/AssetStudioMod/releases/download/v0.20.0/AssetStudioModCLI_net10_portable.zip
+          unzip -q -d asc asc.zip
+          chmod +x asc/AssetStudioModCLI || true
+          ls asc | head
+
+      - name: Info (all)
+        run: |
+          ./asc/AssetStudioModCLI "$DATA" -m info --load-all 2>&1 | tee info.txt | tail -40
+
+      - name: Export police/enforcer textures
+        run: |
+          mkdir -p out_tex
+          ./asc/AssetStudioModCLI "$DATA" -t tex2d --filter-by-text enforcer,femcop,fem_cop,police,fem  -o out_tex 2>&1 | tail -30
+          find out_tex -type f | head -80
+
+      - name: Export police/enforcer models
+        run: |
+          mkdir -p out_fbx
+          ./asc/AssetStudioModCLI "$DATA" -m splitObjects --filter-by-name enforcer,femcop,fem_cop,police,cop --fbx-scale-factor 1 -o out_fbx 2>&1 | tail -30
+          find out_fbx -type f | head -80
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: scout
+          path: |
+            info.txt
+            out_tex
+            out_fbx
+          if-no-files-found: warn
