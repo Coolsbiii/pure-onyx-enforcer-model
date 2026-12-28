@@ -31,13 +31,14 @@ jobs:
           if [ -x "$PWD/asc/dotnet" ]; then echo "ASCLI=$PWD/asc/dotnet $PWD/asc/AssetStudioModCLI.dll" >> $GITHUB_ENV; else echo "ASCLI=dotnet $PWD/asc/AssetStudioModCLI.dll" >> $GITHUB_ENV; fi
           curl -fL -o fbx.zip https://github.com/godotengine/FBX2glTF/releases/download/v0.13.1/FBX2glTF-linux-x86_64.zip
           unzip -q -d fbx fbx.zip
-          B=$(find fbx -maxdepth 2 -type f -name 'FBX2glTF*' | head -1)
+          B=$(find fbx -type f -name 'FBX2glTF*' ! -name '*.txt' | head -1)
+          echo "BIN=$B"
           chmod +x "$B"
           echo "FBX2GLTF=$PWD/$B" >> $GITHUB_ENV
-          ls -la fbx
+          ls -la fbx fbx/*
 
       - name: Export
-        run: bash tools/export.sh
+        run: bash tools/export.sh || { echo "EXPORT FAILED"; find out_fbx out_tex dist final -type f | head -80; exit 1; }
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
