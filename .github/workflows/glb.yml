@@ -1,44 +1,39 @@
 name: glb
 
-on:
-  workflow_dispatch:
+on: push
 
 jobs:
   glb:
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
-      - name: Cache game zip
-        id: cache
+      - name: Restore game zip
         uses: actions/cache@v4
         with:
           path: game.zip
           key: pure-onyx-pc-0.142.0
 
-      - name: Download game
-        if: steps.cache.outputs.cache-hit != 'true'
-        run: curl -fL --retry 3 -o game.zip "https://files.apktodo.store/PURE-ONYX-v0.142.0-PC.zip"
-
       - name: Unzip game
         run: |
           mkdir -p game
-          7z x -y -ogame game.zip > /dev/null || unzip -q game.zip -d game
+          7z x -y -ogame game.zip > /dev/null
           D=$(dirname "$(find game -name globalgamemanagers | head -1)")
           echo "DATA=$D" >> $GITHUB_ENV
 
-      - name: Get AssetStudioModCLI
+      - name: Tools
         run: |
           curl -fL -o asc.zip https://github.com/aelurum/AssetStudioMod/releases/download/v0.20.0/AssetStudioModCLI_net10_portable.zip
           unzip -q -d asc asc.zip
-          chmod +x asc/AssetStudioModCLI || true
-
-      - name: Get FBX2glTF
-        run: |
+          if [ -x "$PWD/asc/dotnet" ]; then echo "ASCLI=$PWD/asc/dotnet $PWD/asc/AssetStudioModCLI.dll" >> $GITHUB_ENV; else echo "ASCLI=dotnet $PWD/asc/AssetStudioModCLI.dll" >> $GITHUB_ENV; fi
           curl -fL -o fbx.zip https://github.com/godotengine/FBX2glTF/releases/download/v0.13.1/FBX2glTF-linux-x86_64.zip
           unzip -q -d fbx fbx.zip
-          chmod +x fbx/FBX2glTF* || true
+          B=$(find fbx -maxdepth 2 -type f -name 'FBX2glTF*' | head -1)
+          chmod +x "$B"
+          echo "FBX2GLTF=$PWD/$B" >> $GITHUB_ENV
           ls -la fbx
 
       - name: Export
@@ -48,5 +43,16 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: enforcer-glb
-          path: dist
+          path: final
           if-no-files-found: error
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view latest --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 || \
+            gh release create latest --repo "$GITHUB_REPOSITORY" --title "Female Enforcer GLB" --notes "Ripped from Pure Onyx v0.142.0" || true
+          for f in final/*.glb; do
+            gh release upload latest "$f" --clobber --repo "$GITHUB_REPOSITORY" || true
+          done
+          gh release view latest --repo "$GITHUB_REPOSITORY" | head -30 || true
