@@ -1,0 +1,31 @@
+name: ls2
+
+on: push
+
+jobs:
+  ls2:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Restore game zip
+        uses: actions/cache@v4
+        with:
+          path: game.zip
+          key: pure-onyx-pc-0.142.0
+
+      - name: Unzip game
+        run: |
+          mkdir -p game
+          7z x -y -ogame game.zip > /dev/null
+
+      - name: Catalog + Resources
+        run: |
+          D="game/PURE ONYX_0.142.0/pure-onyx_Data"
+          echo '--- aa top ---'
+          ls -la "$D/StreamingAssets/aa" "$D/StreamingAssets/aa/StandaloneWindows64" | grep -v '\.bundle$' | head -40
+          echo '--- catalog files ---'
+          find "$D" -iname '*catalog*' -o -iname '*.json' | head -20
+          echo '--- Resources dir ---'
+          find "$D/Resources" -maxdepth 2 | head -20
+          echo '--- bundle magic ---'
+          for f in $(find "$D/StreamingAssets/aa" -name '*.bundle' | head -3); do head -c 32 "$f" | xxd | head -2; done
