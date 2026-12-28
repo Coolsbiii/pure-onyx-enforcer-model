@@ -1,7 +1,6 @@
 name: rip
 
 on:
-  push:
   workflow_dispatch:
 
 jobs:
