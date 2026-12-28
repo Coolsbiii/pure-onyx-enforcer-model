@@ -1,0 +1,59 @@
+name: rip2
+
+on: push
+
+jobs:
+  rip2:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Restore game zip
+        uses: actions/cache@v4
+        with:
+          path: game.zip
+          key: pure-onyx-pc-0.142.0
+
+      - name: Unzip game
+        run: |
+          mkdir -p game
+          7z x -y -ogame game.zip > /dev/null
+          D=$(dirname "$(find game -name globalgamemanagers | head -1)")
+          echo "DATA=$D" >> $GITHUB_ENV
+
+      - name: Get AssetStudioModCLI
+        run: |
+          curl -fL -o asc.zip https://github.com/aelurum/AssetStudioMod/releases/download/v0.20.0/AssetStudioModCLI_net10_portable.zip
+          unzip -q -d asc asc.zip
+          if [ -x "$PWD/asc/dotnet" ]; then echo "ASCLI=$PWD/asc/dotnet $PWD/asc/AssetStudioModCLI.dll" >> $GITHUB_ENV; else echo "ASCLI=dotnet $PWD/asc/AssetStudioModCLI.dll" >> $GITHUB_ENV; fi
+          $ASCLI --help | head -5
+
+      - name: Asset list xml
+        run: |
+          mkdir -p out_list
+          timeout 900 $ASCLI "$DATA" -m export -t tex2d --filter-with-regex --filter-by-text '(?i)enfor|femcop|police' --export-asset-list xml -o out_list 2>&1 | tail -20 || echo "list step rc=$?"
+          ls -la out_list || true
+          find out_list -type f | head
+
+      - name: Export models
+        run: |
+          mkdir -p out_fbx
+          timeout 1500 $ASCLI "$DATA" -m splitObjects --filter-with-regex --filter-by-name '(?i)enfor|femcop|police' --fbx-animation skip --fbx-dump-materials -o out_fbx 2>&1 | tail -40 || echo "model step rc=$?"
+          find out_fbx -type f | head -100
+
+      - name: Export textures
+        run: |
+          mkdir -p out_tex
+          timeout 900 $ASCLI "$DATA" -t tex2d --filter-with-regex --filter-by-text '(?i)enfor|femcop|police' -o out_tex 2>&1 | tail -40 || echo "tex step rc=$?"
+          find out_tex -type f | head -100
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: scout2
+          path: |
+            out_list
+            out_tex
+            out_fbx
+          if-no-files-found: warn
