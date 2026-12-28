@@ -41,23 +41,30 @@ jobs:
         run: |
           curl -fL -o asc.zip https://github.com/aelurum/AssetStudioMod/releases/download/v0.20.0/AssetStudioModCLI_net10_portable.zip
           unzip -q -d asc asc.zip
-          chmod +x asc/AssetStudioModCLI || true
-          ls asc | head
+          find asc -maxdepth 2 -name dotnet -type f
+          ls asc | wc -l
+          echo "DOTNET=$(command -v dotnet || true)" >> $GITHUB_ENV
+
+      - name: Check dotnet
+        run: |
+          if [ -x "$PWD/asc/dotnet" ]; then echo "ASCLI=$PWD/asc/dotnet $PWD/asc/AssetStudioModCLI.dll" >> $GITHUB_ENV; else echo "ASCLI=dotnet $PWD/asc/AssetStudioModCLI.dll" >> $GITHUB_ENV; fi
+          echo "$ASCLI"
+          $ASCLI --help | head -40 || true
 
       - name: Info (all)
         run: |
-          ./asc/AssetStudioModCLI "$DATA" -m info --load-all 2>&1 | tee info.txt | tail -40
+          $ASCLI "$DATA" -m info --load-all 2>&1 | tee info.txt | tail -40
 
       - name: Export police/enforcer textures
         run: |
           mkdir -p out_tex
-          ./asc/AssetStudioModCLI "$DATA" -t tex2d --filter-by-text enforcer,femcop,fem_cop,police,fem  -o out_tex 2>&1 | tail -30
+          $ASCLI "$DATA" -t tex2d --filter-by-text enforcer,femcop,fem_cop,police,enfy  -o out_tex 2>&1 | tail -30
           find out_tex -type f | head -80
 
       - name: Export police/enforcer models
         run: |
           mkdir -p out_fbx
-          ./asc/AssetStudioModCLI "$DATA" -m splitObjects --filter-by-name enforcer,femcop,fem_cop,police,cop --fbx-scale-factor 1 -o out_fbx 2>&1 | tail -30
+          $ASCLI "$DATA" -m splitObjects --filter-by-name enforcer,femcop,fem_cop,police,cop --fbx-scale-factor 1 -o out_fbx 2>&1 | tail -30
           find out_fbx -type f | head -80
 
       - name: Upload
