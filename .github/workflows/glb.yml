@@ -1,6 +1,6 @@
 name: glb
 
-on: push
+on: workflow_dispatch
 
 jobs:
   glb:
