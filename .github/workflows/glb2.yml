@@ -1,0 +1,64 @@
+name: glb2
+
+on: push
+
+jobs:
+  glb2:
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Restore game zip
+        uses: actions/cache@v4
+        with:
+          path: game.zip
+          key: pure-onyx-pc-0.142.0
+
+      - name: Unzip game
+        run: |
+          mkdir -p game
+          7z x -y -ogame game.zip > /dev/null
+          D=$(dirname "$(find game -name globalgamemanagers | head -1)")
+          echo "DATA=$D" >> $GITHUB_ENV
+
+      - name: AssetStudio
+        run: |
+          curl -fL -o asc.zip https://github.com/aelurum/AssetStudioMod/releases/download/v0.20.0/AssetStudioModCLI_net10_portable.zip
+          unzip -q -d asc asc.zip
+          if [ -x "$PWD/asc/dotnet" ]; then echo "ASCLI=$PWD/asc/dotnet $PWD/asc/AssetStudioModCLI.dll" >> $GITHUB_ENV; else echo "ASCLI=dotnet $PWD/asc/AssetStudioModCLI.dll" >> $GITHUB_ENV; fi
+
+      - name: Export meshes + textures
+        run: |
+          mkdir -p out_mesh out_tex
+          set +e
+          $ASCLI "$DATA" -t mesh --filter-with-regex --filter-by-text '(?i)femcop' -o out_mesh > mesh.log 2>&1
+          echo "mesh rc=$? files=$(find out_mesh -name '*.obj' | wc -l)"
+          $ASCLI "$DATA" -t tex2d --filter-with-regex --filter-by-text '(?i)police_girl' -o out_tex > tex.log 2>&1
+          echo "tex rc=$? files=$(find out_tex -name '*.png' | wc -l)"
+          ls out_mesh/Assets/PureOnyx/Actors/Enemies/FemCop | head -40
+
+      - name: Build GLB
+        run: |
+          pip install --quiet trimesh pillow numpy
+          mkdir -p final
+          MESH_DIR=out_mesh TEX_DIR=out_tex OUT=final/Female_Enforcer.glb python3 tools/build_glb.py
+          ls -la final
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: enforcer-glb
+          path: final
+          if-no-files-found: error
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view latest --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 || \
+            gh release create latest --repo "$GITHUB_REPOSITORY" --title "Female Enforcer GLB" --notes "Ripped from Pure Onyx v0.142.0"
+          for f in final/*.glb; do gh release upload latest "$f" --clobber --repo "$GITHUB_REPOSITORY"; done
+          gh release view latest --repo "$GITHUB_REPOSITORY" | head -15
