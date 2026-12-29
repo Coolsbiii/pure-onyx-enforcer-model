@@ -18,10 +18,11 @@ OUT = os.environ.get("OUT", "final/Female_Enforcer.glb")
 
 # Base part names to include (everything else in the FemCop folder is FX/liquid/alt outfit).
 WANTED = re.compile(
-    r"^Police_Girl_(Body|Suit_Bottom|Suit_Shoulders|Hair_Long|Hair_Bangs|Beret|Visor|Visor_InnerRim|"
-    r"Boot_[LR]|Brows|Eyelashes|geoEye_[LR]|FaceDeco|Teeth_Lower|Tongue|H1_Suit_Bottom|SuitTorn_Bottom)$"
+    r"^Police_Girl_(Body|Suit_Bottom|Suit_Top|Suit_Shoulders|Jacket|Glove_[LR]|Hair_Base|Hair_Long|"
+    r"Hair_Bangs|Hair_Tail|Beret|Visor|Visor_InnerRim|Boot_[LR]|Brows|Eyelashes|geoEye_[LR]|FaceDeco|"
+    r"Teeth_Lower|Teeth_Upper|Tongue|Barcode|Baton1)$"
 )
-SKIN_PARTS = re.compile(r"^(Body|Brows|Eyelashes|geoEye_[LR]|FaceDeco|Teeth_Lower|Tongue)$")
+SKIN_PARTS = re.compile(r"^(Body|Brows|Eyelashes|geoEye_[LR]|FaceDeco|Teeth_Lower|Teeth_Upper|Tongue)$")
 
 
 def find_texture(*names):
