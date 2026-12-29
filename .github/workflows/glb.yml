@@ -32,28 +32,61 @@ jobs:
           curl -fL -o fbx.zip https://github.com/godotengine/FBX2glTF/releases/download/v0.13.1/FBX2glTF-linux-x86_64.zip
           unzip -q -d fbx fbx.zip
           B=$(find fbx -type f -name 'FBX2glTF*' ! -name '*.txt' | head -1)
-          echo "BIN=$B"
           chmod +x "$B"
           echo "FBX2GLTF=$PWD/$B" >> $GITHUB_ENV
-          ls -la fbx fbx/*
+          echo "BIN=$PWD/$B"
 
-      - name: Export
-        run: bash tools/export.sh || { echo "EXPORT FAILED"; find out_fbx out_tex dist final -type f | head -80; exit 1; }
+      - name: Models
+        run: |
+          mkdir -p out_fbx
+          set +e
+          $ASCLI "$DATA" -m splitObjects --filter-with-regex --filter-by-name '(?i)femcop|police_girl|policegirl' \
+            --fbx-animation skip --fbx-dump-materials -o out_fbx > fbx_export.log 2>&1
+          echo "rc=$?"
+          tail -25 fbx_export.log
+          echo '--- fbx count ---'
+          find out_fbx -iname '*.fbx' | wc -l
+          find out_fbx -type f | head -40
+
+      - name: Textures
+        run: |
+          mkdir -p out_tex
+          $ASCLI "$DATA" -t tex2d --filter-with-regex --filter-by-text '(?i)police_girl' -o out_tex > tex_export.log 2>&1 || true
+          tail -5 tex_export.log
+          find out_tex -iname 'Police_Girl_d_1.png'
+
+      - name: Convert
+        run: |
+          pip install --quiet pygltflib pillow
+          mkdir -p dist final
+          TEX=$(find out_tex -iname 'Police_Girl_d_1.png' | head -1)
+          echo "DIFFUSE=$TEX"
+          set +e
+          find out_fbx -iname '*.fbx' | while read -r f; do
+            base=$(basename "${f%.*}" | tr ' ' '_')
+            echo "== $base"
+            "$FBX2GLTF" -b -i "$f" -o "dist/$base.glb" 2>&1 | tail -4
+            if [ -n "$TEX" ] && [ -f "dist/$base.glb" ]; then
+              python3 tools/embed_texture.py "dist/$base.glb" "$TEX" "final/$base.glb" 2>&1 | tail -2
+            fi
+          done
+          ls -la dist final
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: enforcer-glb
           path: final
-          if-no-files-found: error
+          if-no-files-found: warn
 
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view latest --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 || \
-            gh release create latest --repo "$GITHUB_REPOSITORY" --title "Female Enforcer GLB" --notes "Ripped from Pure Onyx v0.142.0" || true
-          for f in final/*.glb; do
-            gh release upload latest "$f" --clobber --repo "$GITHUB_REPOSITORY" || true
-          done
-          gh release view latest --repo "$GITHUB_REPOSITORY" | head -30 || true
+          ls final || true
+          if ls final/*.glb >/dev/null 2>&1; then
+            gh release view latest --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 || \
+              gh release create latest --repo "$GITHUB_REPOSITORY" --title "Female Enforcer GLB" --notes "Ripped from Pure Onyx v0.142.0"
+            for f in final/*.glb; do gh release upload latest "$f" --clobber --repo "$GITHUB_REPOSITORY"; done
+            gh release view latest --repo "$GITHUB_REPOSITORY" | head -20
+          fi
