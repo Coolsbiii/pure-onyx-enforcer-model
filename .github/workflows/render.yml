@@ -1,0 +1,42 @@
+name: render
+
+on: push
+
+jobs:
+  render:
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Get GLB from latest release
+        run: |
+          mkdir -p final shots
+          curl -fL -o final/Female_Enforcer.glb \
+            "https://github.com/$GITHUB_REPOSITORY/releases/download/latest/Female_Enforcer.glb"
+          ls -la final
+
+      - name: Render
+        run: |
+          pip install --quiet trimesh pillow numpy
+          python3 tools/render_glb.py final/Female_Enforcer.glb shots/front.png 0
+          python3 tools/render_glb.py final/Female_Enforcer.glb shots/front34.png 35
+          python3 tools/render_glb.py final/Female_Enforcer.glb shots/back.png 180
+          python3 tools/render_glb.py final/Female_Enforcer.glb shots/back34.png 215
+          ls -la shots
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: enforcer-shots
+          path: shots
+          if-no-files-found: error
+
+      - name: Release shots
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for f in shots/*.png; do gh release upload latest "$f" --clobber --repo "$GITHUB_REPOSITORY"; done
+          gh release view latest --repo "$GITHUB_REPOSITORY" | head -20
