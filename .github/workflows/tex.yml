@@ -1,0 +1,55 @@
+name: tex
+
+on: push
+
+jobs:
+  tex:
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Restore game zip
+        uses: actions/cache@v4
+        with:
+          path: game.zip
+          key: pure-onyx-pc-0.142.0
+
+      - name: Unzip
+        run: |
+          mkdir -p game
+          7z x -y -ogame game.zip > /dev/null
+          D=$(dirname "$(find game -name globalgamemanagers | head -1)")
+          echo "DATA=$D" >> $GITHUB_ENV
+
+      - name: Export FemCop textures
+        run: |
+          curl -fL -o asc.zip https://github.com/aelurum/AssetStudioMod/releases/download/v0.20.0/AssetStudioModCLI_net10_portable.zip
+          unzip -q -d asc asc.zip
+          ASCLI="dotnet $PWD/asc/AssetStudioModCLI.dll"
+          [ -x "$PWD/asc/dotnet" ] && ASCLI="$PWD/asc/dotnet $PWD/asc/AssetStudioModCLI.dll"
+          mkdir -p out_tex
+          $ASCLI "$DATA" -t tex2d --filter-with-regex --filter-by-text '(?i)police_girl' -o out_tex > tex.log 2>&1 || true
+          mkdir -p shots
+          i=0
+          for f in $(find out_tex -iname 'Police_Girl_*.png' | grep -v BAK | sort); do
+            b=$(basename "$f" .png | tr ' ' '_')
+            cp "$f" "shots/$b.png"
+          done
+          ls shots
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: femcop-textures
+          path: shots
+          if-no-files-found: error
+
+      - name: Release textures
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view latest --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 || \
+            gh release create latest --repo "$GITHUB_REPOSITORY" --title "Female Enforcer GLB" --notes "Ripped from Pure Onyx v0.142.0"
+          for f in shots/*.png; do gh release upload latest "$f" --clobber --repo "$GITHUB_REPOSITORY"; done
+          gh release view latest --repo "$GITHUB_REPOSITORY" | head -40
