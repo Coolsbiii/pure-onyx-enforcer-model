@@ -1,6 +1,6 @@
 name: tex
 
-on: push
+on: workflow_dispatch
 
 jobs:
   tex:

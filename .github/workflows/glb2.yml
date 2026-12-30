@@ -1,6 +1,6 @@
 name: glb2
 
-on: workflow_dispatch
+on: push
 
 jobs:
   glb2:
@@ -43,15 +43,21 @@ jobs:
       - name: Build GLB
         run: |
           pip install --quiet trimesh pillow numpy
-          mkdir -p final
-          MESH_DIR=out_mesh TEX_DIR=out_tex OUT=final/Female_Enforcer.glb python3 tools/build_glb.py
-          ls -la final
+          mkdir -p final shots
+          MESH_DIR=out_mesh TEX_DIR=out_tex OUT=final/Female_Enforcer.glb OUT_NUDE=final/Female_Enforcer_Nude.glb python3 tools/build_glb.py
+          python3 tools/render_glb.py final/Female_Enforcer.glb shots/ingame_front34.png 25
+          python3 tools/render_glb.py final/Female_Enforcer.glb shots/ingame_front.png 0
+          python3 tools/render_glb.py final/Female_Enforcer_Nude.glb shots/ingame_nude_front.png 0
+          python3 tools/render_glb.py final/Female_Enforcer_Nude.glb shots/ingame_nude_back.png 180
+          ls -la final shots
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: enforcer-glb
-          path: final
+          path: |
+            final
+            shots
           if-no-files-found: error
 
       - name: Release
@@ -60,5 +66,5 @@ jobs:
         run: |
           gh release view latest --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 || \
             gh release create latest --repo "$GITHUB_REPOSITORY" --title "Female Enforcer GLB" --notes "Ripped from Pure Onyx v0.142.0"
-          for f in final/*.glb; do gh release upload latest "$f" --clobber --repo "$GITHUB_REPOSITORY"; done
+          for f in final/*.glb shots/ingame_*.png; do gh release upload latest "$f" --clobber --repo "$GITHUB_REPOSITORY"; done
           gh release view latest --repo "$GITHUB_REPOSITORY" | head -15

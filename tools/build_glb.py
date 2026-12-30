@@ -1,8 +1,13 @@
 #!/usr/bin/env python3
-"""Assemble the FemCop OBJ parts (AssetStudio export) into one textured .glb.
+"""Assemble the FemCop OBJ parts (AssetStudio export) into textured .glb files.
 
-Env used: MESH_DIR (root of exported femcop objs), TEX_DIR (exported textures), OUT (glb path).
-Parts taken: body + outfit + hair + face bits, no liquid overlays, no torn/alt variants.
+Two builds: clothed (in-game default) and nude (Body + face/hair only, hid suit/jacket).
+Texture atlas mapping from the game's own files:
+  Police_Girl_d.png   — nude body/face atlas (skin, tits, pussy, face, hands)
+  Police_Girl_d_0.png — hair
+  Police_Girl_d_1.png — jacket, gloves, boots, belt
+  Police_Girl_d_2.png — leotard suit, beret, visor
+Env: MESH_DIR, TEX_DIR, OUT (clothed), OUT_NUDE (nude).
 """
 import glob
 import os
@@ -15,77 +20,88 @@ from PIL import Image
 MESH_DIR = os.environ.get("MESH_DIR", "out_mesh")
 TEX_DIR = os.environ.get("TEX_DIR", "out_tex")
 OUT = os.environ.get("OUT", "final/Female_Enforcer.glb")
+OUT_NUDE = os.environ.get("OUT_NUDE", "final/Female_Enforcer_Nude.glb")
 
-# Base part names to include (everything else in the FemCop folder is FX/liquid/alt outfit).
+SKIN = re.compile(r"^(Body|Brows|Eyelashes|geoEye_[LR]|FaceDeco|Teeth_Lower|Teeth_Upper|Tongue|Barcode)$")
+HAIR = re.compile(r"^Hair_")
+SUIT = re.compile(r"^(Suit_|Beret|Visor)")
+# Everything else that is allowed at all (jacket, gloves, boots, baton) uses d_1.
 WANTED = re.compile(
     r"^Police_Girl_(Body|Suit_Bottom|Suit_Top|Suit_Shoulders|Jacket|Glove_[LR]|Hair_Base|Hair_Long|"
     r"Hair_Bangs|Hair_Tail|Beret|Visor|Visor_InnerRim|Boot_[LR]|Brows|Eyelashes|geoEye_[LR]|FaceDeco|"
     r"Teeth_Lower|Teeth_Upper|Tongue|Barcode|Baton1)$"
 )
-SKIN_PARTS = re.compile(r"^(Body|Brows|Eyelashes|geoEye_[LR]|FaceDeco|Teeth_Lower|Teeth_Upper|Tongue)$")
+NUDE_PARTS = re.compile(
+    r"^(Body|Brows|Eyelashes|geoEye_[LR]|FaceDeco|Teeth_Lower|Teeth_Upper|Tongue|Hair_Base|Hair_Long|"
+    r"Hair_Bangs|Hair_Tail)$"
+)
 
 
-def find_texture(*names):
-    for n in names:
-        hits = [p for p in glob.glob(os.path.join(TEX_DIR, "**", n), recursive=True) if "/BAK/" not in p]
-        if hits:
-            return hits[0]
-    return None
+def find_texture(name):
+    hits = [p for p in glob.glob(os.path.join(TEX_DIR, "**", name), recursive=True) if "/BAK/" not in p]
+    return hits[0] if hits else None
 
 
 def collect_parts():
     parts = {}
     for p in glob.glob(os.path.join(MESH_DIR, "**", "Police_Girl_*.obj"), recursive=True):
-        base = os.path.basename(p)[: -len(".obj")]
-        base = re.sub(r" #\d+$", "", base)
+        base = re.sub(r" #\d+$", "", os.path.basename(p)[: -len(".obj")])
         if not WANTED.match(base):
             continue
-        # Prefer the shorter path (canonical root copy over Addressables/Prefabs copies).
         if base not in parts or len(p) < len(parts[base]):
             parts[base] = p
     return parts
 
 
-def main() -> int:
-    parts = collect_parts()
-    print("parts:", sorted(parts))
-    if not parts:
-        print("no femcop parts found", file=sys.stderr)
-        return 1
+def texture_for(short):
+    if SKIN.match(short):
+        return find_texture("Police_Girl_d.png")
+    if HAIR.match(short):
+        return find_texture("Police_Girl_d_0.png")
+    if SUIT.match(short):
+        return find_texture("Police_Girl_d_2.png")
+    return find_texture("Police_Girl_d_1.png")
 
-    skin_tex = find_texture("Police_Girl_d_1.png")
-    suit_tex = find_texture("Police_Girl_d_2.png", "Police_Girl_d_1.png")
-    print("skin tex:", skin_tex, "| suit tex:", suit_tex)
-    if not skin_tex:
-        print("no diffuse texture", file=sys.stderr)
-        return 1
-    img_skin = Image.open(skin_tex).convert("RGB")
-    img_suit = Image.open(suit_tex).convert("RGB") if suit_tex else img_skin
 
+def build(parts, out_path, nude_only=False):
     scene = trimesh.Scene()
-    for name, path in sorted(parts.items()):
+    images = {}
+    for full, path in sorted(parts.items()):
+        short = full.replace("Police_Girl_", "")
+        if nude_only and not NUDE_PARTS.match(short):
+            continue
+        tex_path = texture_for(short)
+        if tex_path is None:
+            print("no texture for", full)
+            continue
+        if tex_path not in images:
+            images[tex_path] = Image.open(tex_path).convert("RGB")
         try:
             m = trimesh.load(path, force="mesh", process=False)
         except Exception as e:  # noqa: BLE001
-            print("skip", name, e)
+            print("skip", full, e)
             continue
         if m.vertices.shape[0] == 0:
-            print("empty", name)
             continue
-        uv = None
-        if hasattr(m.visual, "uv"):
-            uv = m.visual.uv
-        img = img_skin if SKIN_PARTS.match(name) else img_suit
+        uv = getattr(m.visual, "uv", None)
         if uv is not None and len(uv) == len(m.vertices):
-            m.visual = trimesh.visual.TextureVisuals(uv=uv, image=img)
+            m.visual = trimesh.visual.TextureVisuals(uv=uv, image=images[tex_path])
         else:
-            m.visual = trimesh.visual.TextureVisuals(image=img)
-        scene.add_geometry(m, geom_name=name, node_name=name)
-        print(f"{name}: {len(m.vertices)}v {len(m.faces)}f uv={'yes' if uv is not None else 'no'}")
+            m.visual = trimesh.visual.TextureVisuals(image=images[tex_path])
+        scene.add_geometry(m, geom_name=full, node_name=full)
+        print(f"{full} <- {os.path.basename(tex_path)} ({len(m.vertices)}v)")
+    os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
+    scene.export(out_path)
+    print("wrote", out_path, os.path.getsize(out_path), "bytes")
 
-    os.makedirs(os.path.dirname(OUT) or ".", exist_ok=True)
-    scene.export(OUT)
-    print("wrote", OUT, os.path.getsize(OUT), "bytes")
+
+def main() -> int:
+    parts = collect_parts()
+    if not parts:
+        print("no femcop parts found", file=sys.stderr)
+        return 1
+    build(parts, OUT, nude_only=False)
+    build(parts, OUT_NUDE, nude_only=True)
     return 0
 
 
